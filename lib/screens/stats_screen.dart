@@ -33,28 +33,123 @@ class SelectedDateNotifier extends Notifier<DateTime> {
   );
 }
 
-final weekStatsProvider = FutureProvider.autoDispose<({double work, double breaks, int days})>((ref) async {
+final weekEntriesProvider = StreamProvider.autoDispose<List<TimeEntry>>((ref) {
   final db = ref.watch(databaseProvider);
   final selectedDate = ref.watch(selectedDateProvider);
   final range = _getWeekRange(selectedDate);
-  
-  final entries = await db.getEntriesInRange(range.$1, range.$2);
-  
-  double work = 0;
-  double breaks = 0;
-  Set<String> uniqueDays = {};
-  
-  for (var e in entries) {
-    final d = (e.endTime ?? (DateTime.now().isBefore(range.$2) && DateTime.now().isAfter(range.$1) ? DateTime.now() : e.startTime)).difference(e.startTime).inSeconds / 3600.0;
-    if (e.type == EntryType.work) {
-      work += d;
-      uniqueDays.add(DateFormat('yyyy-MM-dd').format(e.startTime));
+  return db.watchEntriesInRange(range.$1, range.$2);
+});
+
+final weekStatsProvider = Provider.autoDispose<AsyncValue<({double work, double breaks, int days})>>((ref) {
+  final entriesAsync = ref.watch(weekEntriesProvider);
+  final selectedDate = ref.watch(selectedDateProvider);
+  final range = _getWeekRange(selectedDate);
+  final now = DateTime.now();
+  final isTodayInRange = now.isAfter(range.$1) && now.isBefore(range.$2);
+
+  return entriesAsync.whenData((entries) {
+    double work = 0;
+    double breaks = 0;
+    Set<String> uniqueDays = {};
+    
+    final todayStr = DateFormat('yyyy-MM-dd').format(now);
+
+    if (isTodayInRange) {
+      final timerState = ref.watch(timerProvider);
+      
+      for (var e in entries) {
+        final eDateStr = DateFormat('yyyy-MM-dd').format(e.startTime);
+        if (eDateStr != todayStr) {
+          final d = (e.endTime ?? e.startTime).difference(e.startTime).inSeconds / 3600.0;
+          if (e.type == EntryType.work) {
+            work += d;
+            uniqueDays.add(eDateStr);
+          } else {
+            breaks += d;
+          }
+        }
+      }
+      
+      // Add live today's totals
+      work += timerState.totalWorkToday.inSeconds / 3600.0;
+      breaks += timerState.totalBreakToday.inSeconds / 3600.0;
+      if (timerState.totalWorkToday > Duration.zero) {
+        uniqueDays.add(todayStr);
+      }
     } else {
-      breaks += d;
+      for (var e in entries) {
+        final d = (e.endTime ?? e.startTime).difference(e.startTime).inSeconds / 3600.0;
+        if (e.type == EntryType.work) {
+          work += d;
+          uniqueDays.add(DateFormat('yyyy-MM-dd').format(e.startTime));
+        } else {
+          breaks += d;
+        }
+      }
     }
-  }
-  
-  return (work: work, breaks: breaks, days: uniqueDays.length);
+    
+    return (work: work, breaks: breaks, days: uniqueDays.length);
+  });
+});
+
+final monthEntriesProvider = StreamProvider.autoDispose<List<TimeEntry>>((ref) {
+  final db = ref.watch(databaseProvider);
+  final selectedDate = ref.watch(selectedDateProvider);
+  final rangeStart = DateTime(selectedDate.year, selectedDate.month, 1);
+  final nextMonth = DateTime(selectedDate.year, selectedDate.month + 1, 1);
+  final rangeEnd = nextMonth.subtract(const Duration(seconds: 1));
+  return db.watchEntriesInRange(rangeStart, rangeEnd);
+});
+
+final monthStatsProvider = Provider.autoDispose<AsyncValue<({double work, double breaks, int days})>>((ref) {
+  final entriesAsync = ref.watch(monthEntriesProvider);
+  final selectedDate = ref.watch(selectedDateProvider);
+  final now = DateTime.now();
+  final isCurrentMonth = selectedDate.year == now.year && selectedDate.month == now.month;
+
+  return entriesAsync.whenData((entries) {
+    double work = 0;
+    double breaks = 0;
+    Set<String> uniqueDays = {};
+    
+    final todayStr = DateFormat('yyyy-MM-dd').format(now);
+
+    if (isCurrentMonth) {
+      final timerState = ref.watch(timerProvider);
+      
+      for (var e in entries) {
+        final eDateStr = DateFormat('yyyy-MM-dd').format(e.startTime);
+        if (eDateStr != todayStr) {
+          final d = (e.endTime ?? e.startTime).difference(e.startTime).inSeconds / 3600.0;
+          if (e.type == EntryType.work) {
+            work += d;
+            uniqueDays.add(eDateStr);
+          } else {
+            breaks += d;
+          }
+        }
+      }
+      
+      // Add live today's totals
+      work += timerState.totalWorkToday.inSeconds / 3600.0;
+      breaks += timerState.totalBreakToday.inSeconds / 3600.0;
+      if (timerState.totalWorkToday > Duration.zero) {
+        uniqueDays.add(todayStr);
+      }
+    } else {
+      for (var e in entries) {
+        final d = (e.endTime ?? e.startTime).difference(e.startTime).inSeconds / 3600.0;
+        if (e.type == EntryType.work) {
+          work += d;
+          uniqueDays.add(DateFormat('yyyy-MM-dd').format(e.startTime));
+        } else {
+          breaks += d;
+        }
+      }
+    }
+    
+    return (work: work, breaks: breaks, days: uniqueDays.length);
+  });
 });
 
 class StatSummaryData {
@@ -126,7 +221,31 @@ class StatsScreen extends ConsumerWidget {
       child: Column(
         children: [
           Theme(
-            data: Theme.of(context).copyWith(colorScheme: const ColorScheme.light(primary: primaryGreen)),
+            data: Theme.of(context).copyWith(
+              // Disable splash effects which often trigger the sound
+              splashFactory: NoSplash.splashFactory,
+              splashColor: Colors.transparent,
+              highlightColor: Colors.transparent,
+              
+              colorScheme: Theme.of(context).colorScheme.copyWith(
+                primary: primaryGreen,
+                onPrimary: Colors.white,
+              ),
+              
+              // Force the platform to one that has quieter defaults in Flutter
+              platform: TargetPlatform.android,
+
+              // Explicitly mute every possible button type again
+              iconButtonTheme: IconButtonThemeData(
+                style: IconButton.styleFrom(enableFeedback: false),
+              ),
+              textButtonTheme: TextButtonThemeData(
+                style: TextButton.styleFrom(enableFeedback: false),
+              ),
+              elevatedButtonTheme: ElevatedButtonThemeData(
+                style: ElevatedButton.styleFrom(enableFeedback: false),
+              ),
+            ),
             child: CalendarDatePicker(
               initialDate: initialDate,
               firstDate: DateTime(2023),
@@ -137,10 +256,19 @@ class StatsScreen extends ConsumerWidget {
           const Divider(height: 1),
           ref.watch(dayHistoryProvider).when(
             data: (entries) {
-              double work = 0; double breaks = 0;
-              for (var e in entries) {
-                final d = (e.endTime ?? (DateTime.now().day == selectedDate.day && DateTime.now().month == selectedDate.month ? DateTime.now() : e.startTime)).difference(e.startTime).inSeconds / 3600.0;
-                if (e.type == EntryType.work) work += d; else breaks += d;
+              final isToday = DateUtils.isSameDay(selectedDate, DateTime.now());
+              double work = 0;
+              double breaks = 0;
+              
+              if (isToday) {
+                final timerState = ref.watch(timerProvider);
+                work = timerState.totalWorkToday.inSeconds / 3600.0;
+                breaks = timerState.totalBreakToday.inSeconds / 3600.0;
+              } else {
+                for (var e in entries) {
+                  final d = (e.endTime ?? e.startTime).difference(e.startTime).inSeconds / 3600.0;
+                  if (e.type == EntryType.work) work += d; else breaks += d;
+                }
               }
               return _buildTotalsAndList(context, entries, work, breaks, "Day Work", "Day Breaks");
             },
@@ -279,10 +407,20 @@ class StatsScreen extends ConsumerWidget {
                   final isOtherMonth = date.month != selectedDate.month;
                   final isToday = date.day == now.day && date.month == now.month && date.year == now.year;
                   final isFutureDay = date.isAfter(now);
+                  final defaultTextColor = Theme.of(context).colorScheme.onSurface;
+                  
                   return SizedBox(
                     width: 30,
                     child: Center(
-                      child: Text("${date.day}", style: TextStyle(color: isFutureDay || (isOtherMonth && !isSelectedWeek) ? Colors.grey.shade300 : (isToday ? Colors.blue : Colors.black87), fontWeight: isToday ? FontWeight.bold : FontWeight.normal, fontSize: 13)),
+                      child: Text("${date.day}", 
+                        style: TextStyle(
+                          color: isFutureDay || (isOtherMonth && !isSelectedWeek) 
+                            ? Colors.grey.withOpacity(0.4) 
+                            : (isToday ? Colors.blue : defaultTextColor), 
+                          fontWeight: isToday ? FontWeight.bold : FontWeight.normal, 
+                          fontSize: 13
+                        )
+                      ),
                     ),
                   );
                 }).toList(),
@@ -298,6 +436,9 @@ class StatsScreen extends ConsumerWidget {
   Widget _buildYearMonthGrid(BuildContext context, WidgetRef ref, DateTime selectedDate) {
     final now = DateTime.now();
     final months = List.generate(12, (i) => DateTime(selectedDate.year, i + 1, 1));
+    final onSurface = Theme.of(context).colorScheme.onSurface;
+    final surfaceVariant = Theme.of(context).colorScheme.surfaceVariant;
+
     return Column(
       children: [
         Padding(
@@ -328,8 +469,12 @@ class StatsScreen extends ConsumerWidget {
             return GestureDetector(
               onTap: isFuture ? null : () => ref.read(selectedDateProvider.notifier).setDate(monthDate),
               child: Container(
-                decoration: BoxDecoration(color: isSelected ? const Color(0xFF278B4F) : Colors.white, borderRadius: BorderRadius.circular(8), border: Border.all(color: isSelected ? const Color(0xFF278B4F) : Colors.grey.shade200)),
-                child: Center(child: Text(DateFormat('MMM').format(monthDate), style: TextStyle(color: isSelected ? Colors.white : (isFuture ? Colors.grey.shade300 : Colors.black87), fontWeight: isSelected ? FontWeight.bold : FontWeight.normal))),
+                decoration: BoxDecoration(
+                  color: isSelected ? const Color(0xFF278B4F) : surfaceVariant.withOpacity(0.3), 
+                  borderRadius: BorderRadius.circular(8), 
+                  border: Border.all(color: isSelected ? const Color(0xFF278B4F) : Colors.grey.withOpacity(0.2))
+                ),
+                child: Center(child: Text(DateFormat('MMM').format(monthDate), style: TextStyle(color: isSelected ? Colors.white : (isFuture ? Colors.grey.withOpacity(0.4) : onSurface), fontWeight: isSelected ? FontWeight.bold : FontWeight.normal))),
               ),
             );
           },
@@ -340,22 +485,14 @@ class StatsScreen extends ConsumerWidget {
   }
 
   Widget _buildMonthPieChart(WidgetRef ref, DateTime selectedDate) {
-    final nextMonth = DateTime(selectedDate.year, selectedDate.month + 1, 1);
-    final rangeStart = DateTime(selectedDate.year, selectedDate.month, 1);
-    final rangeEnd = nextMonth.subtract(const Duration(seconds: 1));
-    final db = ref.watch(databaseProvider);
-    return FutureBuilder<List<TimeEntry>>(
-      future: db.getEntriesInRange(rangeStart, rangeEnd),
-      builder: (context, snapshot) {
-        if (!snapshot.hasData) return const Center(child: CircularProgressIndicator());
-        final entries = snapshot.data!;
-        double work = 0; double breaks = 0;
-        Set<String> uniqueDays = {};
-        for (var e in entries) {
-          final d = (e.endTime ?? (DateTime.now().isBefore(rangeEnd) && DateTime.now().isAfter(rangeStart) ? DateTime.now() : e.startTime)).difference(e.startTime).inSeconds / 3600.0;
-          if (e.type == EntryType.work) { work += d; uniqueDays.add(DateFormat('yyyy-MM-dd').format(e.startTime)); } else { breaks += d; }
-        }
+    return ref.watch(monthStatsProvider).when(
+      data: (stats) {
+        final work = stats.work;
+        final breaks = stats.breaks;
+        final uniqueDaysCount = stats.days;
+        
         if (work == 0 && breaks == 0) return const SizedBox(height: 200, child: Center(child: Text("No data for this month", style: TextStyle(color: Colors.grey))));
+        
         return Column(
           children: [
             SizedBox(
@@ -371,10 +508,12 @@ class StatsScreen extends ConsumerWidget {
               ),
             ),
             const SizedBox(height: 24),
-            Row(mainAxisAlignment: MainAxisAlignment.spaceAround, children: [_buildMiniStat("Total Work", _formatDuration(work), const Color(0xFF278B4F)), _buildMiniStat("Total Breaks", _formatDuration(breaks), Colors.orange), _buildMiniStat("Days Worked", "${uniqueDays.length}", Colors.blueGrey)]),
+            Row(mainAxisAlignment: MainAxisAlignment.spaceAround, children: [_buildMiniStat("Total Work", _formatDuration(work), const Color(0xFF278B4F)), _buildMiniStat("Total Breaks", _formatDuration(breaks), Colors.orange), _buildMiniStat("Days Worked", "$uniqueDaysCount", Colors.blueGrey)]),
           ],
         );
       },
+      loading: () => const Center(child: CircularProgressIndicator()),
+      error: (e, s) => Center(child: Text('Error: $e')),
     );
   }
 
@@ -383,22 +522,36 @@ class StatsScreen extends ConsumerWidget {
       children: [
         Padding(padding: const EdgeInsets.all(16.0), child: Row(mainAxisAlignment: MainAxisAlignment.spaceAround, children: [_buildMiniStat(workLabel, _formatDuration(work), const Color(0xFF278B4F)), _buildMiniStat(breakLabel, _formatDuration(breaks), Colors.orange)])),
         const Divider(height: 1),
-        if (entries.isEmpty) const Padding(padding: EdgeInsets.only(top: 40, bottom: 40), child: Center(child: Text("No entries for this day", style: TextStyle(color: Colors.grey)))) else ListView.builder(shrinkWrap: true, physics: const NeverScrollableScrollPhysics(), padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8), itemCount: entries.length, itemBuilder: (context, index) => _buildEntryTile(entries[index])),
+        if (entries.isEmpty) const Padding(padding: EdgeInsets.only(top: 40, bottom: 40), child: Center(child: Text("No entries for this day", style: TextStyle(color: Colors.grey)))) else ListView.builder(shrinkWrap: true, physics: const NeverScrollableScrollPhysics(), padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8), itemCount: entries.length, itemBuilder: (context, index) => _buildEntryTile(context, entries[index])),
       ],
     );
   }
 
-  Widget _buildEntryTile(TimeEntry entry) {
+  Widget _buildEntryTile(BuildContext context, TimeEntry entry) {
     final isWork = entry.type == EntryType.work;
     final duration = (entry.endTime ?? DateTime.now()).difference(entry.startTime);
+    final surface = Theme.of(context).colorScheme.surface;
+    final onSurface = Theme.of(context).colorScheme.onSurface;
+
     return Card(
-      elevation: 0, color: Colors.white, margin: const EdgeInsets.only(bottom: 8),
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12), side: BorderSide(color: Colors.grey.shade200)),
+      elevation: 0, 
+      color: surface, 
+      margin: const EdgeInsets.only(bottom: 8),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(12), 
+        side: BorderSide(color: Colors.grey.withOpacity(0.2))
+      ),
       child: ListTile(
         leading: Icon(isWork ? Icons.work_outline : Icons.coffee_outlined, color: isWork ? const Color(0xFF278B4F) : Colors.orange),
-        title: Text(isWork ? "Work Session" : "Break Time", style: const TextStyle(fontWeight: FontWeight.bold)),
-        subtitle: Text("${DateFormat('HH:mm').format(entry.startTime)} - ${entry.endTime != null ? DateFormat('HH:mm').format(entry.endTime!) : 'Active'}"),
-        trailing: Text(_formatDuration(duration.inSeconds / 3600.0), style: const TextStyle(fontWeight: FontWeight.bold, fontFamily: 'monospace')),
+        title: Text(isWork ? "Work Session" : "Break Time", style: TextStyle(fontWeight: FontWeight.bold, color: onSurface)),
+        subtitle: Text(
+          "${DateFormat('HH:mm').format(entry.startTime)} - ${entry.endTime != null ? DateFormat('HH:mm').format(entry.endTime!) : 'Active'}",
+          style: TextStyle(color: onSurface.withOpacity(0.7)),
+        ),
+        trailing: Text(
+          _formatDuration(duration.inSeconds / 3600.0), 
+          style: TextStyle(fontWeight: FontWeight.bold, fontFamily: 'monospace', color: onSurface)
+        ),
       ),
     );
   }

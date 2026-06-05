@@ -1,27 +1,45 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'screens/home_screen.dart';
+import 'providers/theme_provider.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  runApp(const ProviderScope(child: MyApp()));
+  final prefs = await SharedPreferences.getInstance();
+  
+  runApp(
+    ProviderScope(
+      overrides: [
+        sharedPreferencesProvider.overrideWithValue(prefs),
+      ],
+      child: const MyApp(),
+    ),
+  );
 }
 
-class MyApp extends StatelessWidget {
+class MyApp extends ConsumerWidget {
   const MyApp({super.key});
 
   @override
-  Widget build(BuildContext context) {
-    // New Color Palette
+  Widget build(BuildContext context, WidgetRef ref) {
+    final themeMode = ref.watch(themeProvider);
+
+    // Color Palette
     const primaryGreen = Color(0xFF278B4F);
     const darkGreen = Color(0xFF17683B);
     const highlightGreen = Color(0xFF2BA878);
     const softMint = Color(0xFFC7F7CB);
     const nearWhite = Color(0xFFF8FEF9);
-    
+
+    // Dark Mode Palette
+    const darkBg = Color(0xFF121212);
+    const darkSurface = Color(0xFF1E1E1E);
+
     return MaterialApp(
       title: 'Office & Break Tracker',
       debugShowCheckedModeBanner: false,
+      themeMode: themeMode,
       theme: ThemeData(
         useMaterial3: true,
         colorScheme: ColorScheme.fromSeed(
@@ -44,42 +62,75 @@ class MyApp extends StatelessWidget {
           ),
           iconTheme: IconThemeData(color: darkGreen),
         ),
-        segmentedButtonTheme: SegmentedButtonThemeData(
-          style: ButtonStyle(
-            enableFeedback: false,
-            backgroundColor: MaterialStateProperty.resolveWith<Color?>((states) {
-              if (states.contains(MaterialState.selected)) {
-                return primaryGreen;
-              }
-              return Colors.transparent;
-            }),
-            foregroundColor: MaterialStateProperty.resolveWith<Color?>((states) {
-              if (states.contains(MaterialState.selected)) {
-                return Colors.white;
-              }
-              return darkGreen;
-            }),
-            side: MaterialStateProperty.all(const BorderSide(color: primaryGreen)),
-          ),
-        ),
         iconButtonTheme: IconButtonThemeData(
-          style: IconButton.styleFrom(
-            enableFeedback: false,
-          ),
+          style: IconButton.styleFrom(enableFeedback: false),
         ),
         elevatedButtonTheme: ElevatedButtonThemeData(
-          style: ElevatedButton.styleFrom(
-            enableFeedback: false,
-          ),
+          style: ElevatedButton.styleFrom(enableFeedback: false),
         ),
         textButtonTheme: TextButtonThemeData(
-          style: TextButton.styleFrom(
-            enableFeedback: false,
-          ),
+          style: TextButton.styleFrom(enableFeedback: false),
         ),
         outlinedButtonTheme: OutlinedButtonThemeData(
-          style: OutlinedButton.styleFrom(
+          style: OutlinedButton.styleFrom(enableFeedback: false),
+        ),
+        listTileTheme: const ListTileThemeData(
+          enableFeedback: false,
+        ),
+        segmentedButtonTheme: SegmentedButtonThemeData(
+          style: SegmentedButton.styleFrom(
             enableFeedback: false,
+            selectedBackgroundColor: primaryGreen,
+            selectedForegroundColor: Colors.white,
+            foregroundColor: darkGreen,
+          ),
+        ),
+      ),
+      darkTheme: ThemeData(
+        useMaterial3: true,
+        brightness: Brightness.dark,
+        colorScheme: ColorScheme.fromSeed(
+          seedColor: primaryGreen,
+          brightness: Brightness.dark,
+          primary: highlightGreen,
+          secondary: primaryGreen,
+          surface: darkSurface,
+          background: darkBg,
+          onPrimary: Colors.white,
+        ),
+        scaffoldBackgroundColor: darkBg,
+        appBarTheme: const AppBarTheme(
+          backgroundColor: darkBg,
+          elevation: 0,
+          centerTitle: true,
+          titleTextStyle: TextStyle(
+            color: Colors.white,
+            fontSize: 20,
+            fontWeight: FontWeight.bold,
+          ),
+          iconTheme: IconThemeData(color: Colors.white),
+        ),
+        iconButtonTheme: IconButtonThemeData(
+          style: IconButton.styleFrom(enableFeedback: false),
+        ),
+        elevatedButtonTheme: ElevatedButtonThemeData(
+          style: ElevatedButton.styleFrom(enableFeedback: false),
+        ),
+        textButtonTheme: TextButtonThemeData(
+          style: TextButton.styleFrom(enableFeedback: false),
+        ),
+        outlinedButtonTheme: OutlinedButtonThemeData(
+          style: OutlinedButton.styleFrom(enableFeedback: false),
+        ),
+        listTileTheme: const ListTileThemeData(
+          enableFeedback: false,
+        ),
+        segmentedButtonTheme: SegmentedButtonThemeData(
+          style: SegmentedButton.styleFrom(
+            enableFeedback: false,
+            selectedBackgroundColor: highlightGreen,
+            selectedForegroundColor: Colors.white,
+            foregroundColor: Colors.white70,
           ),
         ),
       ),

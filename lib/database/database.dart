@@ -40,6 +40,8 @@ class AppDatabase extends _$AppDatabase {
 
   Future updateEntry(TimeEntry entry) => update(timeEntries).replace(entry);
 
+  Future<int> deleteEntry(TimeEntry entry) => delete(timeEntries).delete(entry);
+
   Stream<List<TimeEntry>> watchDayEntries(DateTime date) {
     final startOfDay = DateTime(date.year, date.month, date.day);
     final endOfDay = startOfDay.add(const Duration(days: 1));
@@ -57,11 +59,30 @@ class AppDatabase extends _$AppDatabase {
       .get();
   }
 
+  Stream<List<TimeEntry>> watchEntriesInRange(DateTime start, DateTime end) {
+    return (select(timeEntries)
+      ..where((t) => t.startTime.isBetweenValues(start, end))
+      ..orderBy([(t) => OrderingTerm.asc(t.startTime)]))
+      .watch();
+  }
+
   Future<TimeEntry?> getActiveEntry() {
     return (select(timeEntries)
       ..where((t) => t.endTime.isNull())
       ..limit(1))
       .getSingleOrNull();
+  }
+
+  Future<void> stopAllActiveEntries() async {
+    final now = DateTime.now();
+    final activeEntries = await (select(timeEntries)..where((t) => t.endTime.isNull())).get();
+    
+    for (var entry in activeEntries) {
+      await updateEntry(entry.copyWith(
+        endTime: Value(now),
+        durationInSeconds: now.difference(entry.startTime).inSeconds,
+      ));
+    }
   }
 
   Future<void> clearDayEntries(DateTime date) async {

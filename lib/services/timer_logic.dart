@@ -43,12 +43,6 @@ class TimerLogic {
   }
 
   static Future<void> stopAll(AppDatabase db) async {
-    final active = await db.getActiveEntry();
-    if (active == null) return;
-
-    await db.updateEntry(active.copyWith(
-      endTime: Value(DateTime.now()),
-      durationInSeconds: DateTime.now().difference(active.startTime).inSeconds,
-    ));
+    await db.stopAllActiveEntries();
   }
 }
